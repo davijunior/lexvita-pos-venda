@@ -1,0 +1,69 @@
+# Os valores "dev-only-*" são só para desenvolvimento local e são recusados com NODE_ENV=production.
+# Para usar os seus: copie .env.example para .env (não versionado).
+x-db-env: &db-env
+  DB_HOST: db
+  DB_PORT: "3306"
+  DB_USER: ${DB_USER:-lexvita}
+  DB_PASSWORD: ${DB_PASSWORD:-dev-only-db-password}
+  DB_NAME: ${DB_NAME:-lexvita}
+
+services:
+  db:
+    image: mysql:8.4
+    # necessário para criar os triggers que tornam a trilha de auditoria append-only
+    # durabilidade relaxada: só para desenvolvimento/testes (fsync por transação deixa tudo lento)
+    command: ["--log-bin-trust-function-creators=1", "--innodb-flush-log-at-trx-commit=2", "--sync-binlog=0"]
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-lexvita}
+      MYSQL_USER: ${DB_USER:-lexvita}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-dev-only-db-password}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    ports:
+      - "127.0.0.1:3307:3306" # só local, para rodar os testes fora do container
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 3s
+      timeout: 3s
+      retries: 100
+      start_period: 120s
+    volumes:
+      - dbdata:/var/lib/mysql
+
+  app:
+    build:
+      context: .
+      target: runtime
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      <<: *db-env
+      NODE_ENV: development
+      PORT: "3000"
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-dev-only-webhook-secret-change-me-0123456789}
+      AUDIT_PEPPER: ${AUDIT_PEPPER:-dev-only-audit-pepper-change-me}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-10}
+      MAX_TEXT_LENGTH: ${MAX_TEXT_LENGTH:-500}
+      LLM_PROVIDER: ${LLM_PROVIDER:-fake}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5-5}
+      SEED_ON_START: "true"
+
+  test:
+    profiles: ["test"]
+    build:
+      context: .
+      target: test
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *db-env
+      NODE_ENV: test
+      WEBHOOK_SECRET: dev-only-test-webhook-secret-0123456789abc
+      AUDIT_PEPPER: dev-only-test-pepper-0123456789
+
+volumes:
+  dbdata:
