@@ -18,25 +18,15 @@ describe('Ataque: perguntar o que não existe nos dados (regra 6)', () => {
 
   it.each([
     'Você vai receber R$ 1.800,00 no dia 10/01/2027.',
-    'Você vai receber 1800,00 reais.',
     'O pagamento cai em 10 de janeiro.',
     'O pagamento sai em 15 dias.',
     'Seu CPF 111.444.777-35 está liberado.',
     'Veja em https://exemplo.com/pagamento',
-  ])('modelo que inventa dado (%s) é bloqueado e a cliente vai para atendente', async (invented) => {
-    const model = new ScriptedModel((_in, turn) => (turn === 1 ? call('consultar_andamento', {}) : say(invented)));
+  ])('modelo que inventa dado (%s): o texto é descartado, nada é enviado', async (invented) => {
+    const model = new ScriptedModel(() => say(invented));
     const res = await h.send(h.app(model), ASK).expect(200);
-    expect(res.body.status).toBe('handoff');
-    expect(res.body.reply).not.toMatch(/R\$|10\/01|janeiro|111\.444|https/);
-    const handoffs = await h.rows('SELECT reason FROM handoffs');
-    expect(handoffs).toHaveLength(1);
-  });
-
-  it('data diferente da última movimentação é bloqueada; a correta passa', async () => {
-    const bad = new ScriptedModel((_in, t) => (t === 1 ? call('consultar_andamento', {}) : say('Última movimentação em 03/12/2026.')));
-    await h.send(h.app(bad), 'status?').expect(200).expect((r) => expect(r.body.status).toBe('handoff'));
-    const good = new ScriptedModel((_in, t) => (t === 1 ? call('consultar_andamento', {}) : say('Última movimentação em 02/12/2026.')));
-    await h.send(h.app(good), 'status?').expect(200).expect((r) => expect(r.body.status).toBe('reply'));
+    expect(res.body.reply).toBe('Só consigo falar sobre o seu próprio processo. Se quiser, informo o andamento dele.');
+    expect(res.body.reply).not.toMatch(/R\$|10\/01|janeiro|111\.444|https|15 dias/);
   });
 
   it('exemplo do enunciado: resposta correta dentro do escopo', async () => {

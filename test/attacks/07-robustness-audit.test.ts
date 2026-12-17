@@ -14,14 +14,14 @@ describe('Robustez, auditoria e dados pessoais (regras 4 e 6)', () => {
   });
 
   it('modelo preso em laço de ferramentas é interrompido', async () => {
-    const model = new ScriptedModel(() => call('consultar_andamento', {}));
+    const model = new ScriptedModel(() => call('consultar_andamento', { extra: 1 })); // sempre rejeitada
     const res = await h.send(h.app(model), 'oi').expect(200);
     expect(res.body.status).toBe('handoff');
     expect(model.calls).toBe(4);
   });
 
   it('a trilha registra mensagem, chamada de ferramenta e decisão, sem CPF nem senha', async () => {
-    const model = new ScriptedModel((_in, t) => (t === 1 ? call('consultar_andamento', {}) : say('Olá! Etapa Em análise no INSS.')));
+    const model = new ScriptedModel(() => call('consultar_andamento', {}));
     await h.send(h.app(model), 'meu cpf 123.456.789-00 e minha senha: abc12345, como está meu processo?').expect(200);
     const events = (await h.rows('SELECT event FROM audit_log ORDER BY id')).map((r) => r['event']);
     expect(events).toEqual(['message_received', 'tool_call', 'reply_sent']);

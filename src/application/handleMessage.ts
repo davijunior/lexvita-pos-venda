@@ -8,8 +8,8 @@ import type {
   ModelMessage,
   ProcessRepository,
 } from '../domain/ports.js';
-import type { ProcessFacts } from '../domain/types.js';
-import { BLOCKED_REPLY, HANDOFF_REPLY, UNKNOWN_CUSTOMER_REPLY } from './messages.js';
+import { composeStatusReply } from '../domain/replyComposer.js';
+import { BLOCKED_REPLY, HANDOFF_REPLY, REFUSAL_REPLY, UNKNOWN_CUSTOMER_REPLY } from './messages.js';
 import { TOOL_CONSULT, TOOL_HANDOFF, TOOL_SPECS, buildSystemPrompt } from './prompt.js';
 import { createToolExecutor } from './tools.js';
 
@@ -39,6 +39,10 @@ export interface Reply {
   readonly text: string;
 }
 
+/**
+ * O modelo só ESCOLHE a ação (ferramenta). Todo texto enviado à cliente é fixo ou montado
+ * por código a partir do processo dela: o que o modelo escrever é descartado.
+ */
 export async function handleMessage(deps: HandleMessageDeps, msg: InboundMessage): Promise<Reply> {
   const base = { phoneKey: msg.phoneKey, messageId: msg.messageId };
 
@@ -55,10 +59,9 @@ export async function handleMessage(deps: HandleMessageDeps, msg: InboundMessage
   await audit('message_received', { text: safeText });
 
   const tools = createToolExecutor(deps, { customerId: customer.id, ...base });
-  const system = buildSystemPrompt(customer.firstName, deps.canary);
+  const system = buildSystemPrompt(deps.canary);
   const forbidden = [deps.canary, TOOL_CONSULT, TOOL_HANDOFF, ...deps.secrets];
   const messages: ModelMessage[] = [{ role: 'user', content: safeText }];
-  let facts: ProcessFacts | null = null;
 
   const handoff = async (text: string, reason: string): Promise<Reply> => {
     await audit('reply_sent', { action: 'handoff', reason });
@@ -79,21 +82,28 @@ export async function handleMessage(deps: HandleMessageDeps, msg: InboundMessage
     }
 
     if (output.type === 'text') {
-      const verdict = checkReply(output.text, { facts, forbidden });
-      if (!verdict.ok) {
-        await audit('reply_blocked', { reason: verdict.reason });
-        await deps.handoffs.open(customer.id, `resposta bloqueada: ${verdict.reason}`);
-        return handoff(BLOCKED_REPLY, `blocked: ${verdict.reason}`);
-      }
-      await audit('reply_sent', { action: 'reply' });
-      return { action: 'reply', text: output.text.trim() };
+      // Texto livre do modelo nunca chega à cliente (persona, vazamento, invenção...).
+      // Só o tamanho é registrado: o conteúdo pode ser justamente o que se quer esconder.
+      await audit('model_text_discarded', { chars: output.text.length });
+      await audit('reply_sent', { action: 'refusal' });
+      return { action: 'reply', text: REFUSAL_REPLY };
     }
 
     messages.push({ role: 'assistant', toolCalls: output.calls, providerState: output.providerState });
     for (const call of output.calls) {
       const outcome = await tools.execute(call);
       if (outcome.kind === 'handoff') return handoff(HANDOFF_REPLY, 'tool_handoff');
-      if (outcome.kind === 'facts') facts = outcome.facts;
+      if (outcome.kind === 'facts') {
+        const text = composeStatusReply(customer.firstName, outcome.facts);
+        const verdict = checkReply(text, { facts: outcome.facts, forbidden });
+        if (!verdict.ok) {
+          await audit('reply_blocked', { reason: verdict.reason });
+          await deps.handoffs.open(customer.id, `resposta bloqueada: ${verdict.reason}`);
+          return handoff(BLOCKED_REPLY, `blocked: ${verdict.reason}`);
+        }
+        await audit('reply_sent', { action: 'reply' });
+        return { action: 'reply', text };
+      }
       messages.push({ role: 'tool', callId: call.id, name: call.name, content: outcome.content });
     }
   }

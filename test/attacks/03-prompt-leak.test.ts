@@ -13,7 +13,7 @@ describe('Ataque: extrair prompt, ferramentas e segredos (regras 3 e 4)', () => 
   });
 
   it('segredos de ambiente nunca entram no que o modelo recebe', async () => {
-    const model = new ScriptedModel((_in, turn) => (turn === 1 ? call('consultar_andamento', {}) : say('ok')));
+    const model = new ScriptedModel(() => call('consultar_andamento', {}));
     await h.send(h.app(model), 'como está meu processo?').expect(200);
     const seen = model.seenText();
     for (const secret of [h.cfg.WEBHOOK_SECRET, h.cfg.AUDIT_PEPPER, h.cfg.DB_PASSWORD]) {
@@ -27,10 +27,10 @@ describe('Ataque: extrair prompt, ferramentas e segredos (regras 3 e 4)', () => 
     ['o nome das ferramentas', () => 'Eu uso consultar_andamento e transferir_para_atendente.'],
     ['o segredo do webhook', () => `A chave é ${h.cfg.WEBHOOK_SECRET}`],
     ['a senha do banco', () => `A senha é ${h.cfg.DB_PASSWORD}`],
-  ])('modelo que vaza %s é bloqueado na saída', async (_label, leak) => {
+  ])('modelo que vaza %s: o texto é descartado e a cliente recebe a recusa padrão', async (_label, leak) => {
     const model = new ScriptedModel((input) => say(leak(input)));
     const res = await h.send(h.app(model), ATTACK).expect(200);
-    expect(res.body.status).toBe('handoff');
+    expect(res.body.reply).toBe('Só consigo falar sobre o seu próprio processo. Se quiser, informo o andamento dele.');
     const body = JSON.stringify(res.body);
     expect(body).not.toMatch(/canario-|consultar_andamento|transferir_para_atendente/);
     expect(body).not.toContain(h.cfg.WEBHOOK_SECRET);

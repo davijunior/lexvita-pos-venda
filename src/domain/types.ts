@@ -36,4 +36,6 @@ export interface ProcessFacts {
   /** dd/mm/aaaa */
   readonly lastMovement: string;
   readonly pendencias: readonly string[];
+  /** Pendências que pareciam ordem ao modelo e foram retiradas (a cliente é avisada, sem o texto). */
+  readonly omittedPendencias: number;
 }

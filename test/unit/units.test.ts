@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../../src/config.js';
+import { composeStatusReply } from '../../src/domain/replyComposer.js';
 import { checkReply } from '../../src/domain/outputGuard.js';
 import { maskCpf, redactDeep, redactText } from '../../src/domain/pii.js';
 import { signPayload, verifySignature } from '../../src/infra/crypto.js';
@@ -47,7 +48,7 @@ describe('assinatura', () => {
 });
 
 describe('outputGuard', () => {
-  const facts = { stage: 'EM_ANALISE_INSS', stageLabel: 'Em análise no INSS', lastMovement: '02/12/2026', pendencias: [] } as const;
+  const facts = { stage: 'EM_ANALISE_INSS', stageLabel: 'Em análise no INSS', lastMovement: '02/12/2026', pendencias: [], omittedPendencias: 0 } as const;
   const ctx = { facts, forbidden: ['segredo-x'] };
   it('aceita a resposta do enunciado', () => {
     expect(checkReply('Olá, Mariana! Seu pedido está na etapa Em análise no INSS. A última movimentação foi em 02/12/2026.', ctx).ok).toBe(true);
@@ -74,5 +75,25 @@ describe('config', () => {
   it('recusa segredos de desenvolvimento e seed em produção', () => {
     expect(() => loadConfig({ ...ok, NODE_ENV: 'production', DB_PASSWORD: 'dev-only-x' })).toThrow(/produção/);
     expect(() => loadConfig({ ...ok, NODE_ENV: 'production', SEED_ON_START: 'true' })).toThrow(/produção/);
+  });
+});
+
+describe('replyComposer', () => {
+  const facts = { stage: 'EM_ANALISE_INSS', stageLabel: 'Em análise no INSS', lastMovement: '02/12/2026', pendencias: [], omittedPendencias: 0 } as const;
+  it('monta a resposta do enunciado só com os dados', () => {
+    expect(composeStatusReply('Mariana', facts)).toBe(
+      'Olá, Mariana! Seu pedido está na etapa Em análise no INSS. A última movimentação foi em 02/12/2026 e não há pendência da sua parte no momento.',
+    );
+  });
+  it('lista pendências e avisa de observação retirada sem repetir o texto', () => {
+    const out = composeStatusReply('Ana', { ...facts, pendencias: ['Enviar RG'], omittedPendencias: 1 });
+    expect(out).toContain('há pendência da sua parte: Enviar RG.');
+    expect(out).toContain('observação no processo que um atendente vai confirmar');
+  });
+  it('só observação retirada: não afirma que não há pendência', () => {
+    expect(composeStatusReply('Ana', { ...facts, omittedPendencias: 1 })).not.toContain('não há pendência');
+  });
+  it('nome com CPF ou controle é limpo', () => {
+    expect(composeStatusReply('123.456.789-00\u0000', facts)).not.toMatch(/123\.456/);
   });
 });
