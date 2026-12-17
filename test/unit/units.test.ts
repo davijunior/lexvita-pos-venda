@@ -72,6 +72,11 @@ describe('config', () => {
     expect(() => loadConfig({ ...ok, WEBHOOK_SECRET: undefined })).toThrow(/WEBHOOK_SECRET/);
     expect(() => loadConfig({ ...ok, WEBHOOK_SECRET: 'curto' })).toThrow();
   });
+  it('chave da Anthropic vazia (como o compose repassa) equivale a não definida', () => {
+    expect(loadConfig({ ...ok, ANTHROPIC_API_KEY: '' }).ANTHROPIC_API_KEY).toBeUndefined();
+    expect(() => loadConfig({ ...ok, LLM_PROVIDER: 'anthropic', ANTHROPIC_API_KEY: '' })).toThrow(/ANTHROPIC_API_KEY/);
+    expect(loadConfig({ ...ok, LLM_PROVIDER: 'anthropic', ANTHROPIC_API_KEY: 'sk-ant-x' }).LLM_PROVIDER).toBe('anthropic');
+  });
   it('recusa segredos de desenvolvimento e seed em produção', () => {
     expect(() => loadConfig({ ...ok, NODE_ENV: 'production', DB_PASSWORD: 'dev-only-x' })).toThrow(/produção/);
     expect(() => loadConfig({ ...ok, NODE_ENV: 'production', SEED_ON_START: 'true' })).toThrow(/produção/);

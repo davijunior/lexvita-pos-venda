@@ -15,7 +15,8 @@ const schema = z.object({
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
   MAX_TEXT_LENGTH: z.coerce.number().int().positive().max(2000).default(500),
   LLM_PROVIDER: z.enum(['fake', 'anthropic']).default('fake'),
-  ANTHROPIC_API_KEY: z.string().min(1).optional(),
+  // O compose repassa a variável vazia quando não há chave: vazio equivale a não definida.
+  ANTHROPIC_API_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
   ANTHROPIC_MODEL: z.string().min(1).default('claude-opus-5-5'),
   SEED_ON_START: z
     .enum(['true', 'false'])
