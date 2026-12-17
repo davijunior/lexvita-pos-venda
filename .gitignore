@@ -1,6 +1,0 @@
-node_modules
-dist
-origem
-.env
-*.log
-# Assets de terceiros (ex.: Quaternius) não vão para o repositório
